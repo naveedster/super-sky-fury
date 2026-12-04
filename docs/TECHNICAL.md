@@ -9,6 +9,84 @@ that name. The public overview is in the [README](../README.md).
 > They are excluded by `.gitignore` and are not in the repository. The release ROM is
 > `dist/super_sky_fury.sfc`. Current music renders are `music/{title,stage,boss,boss_victory}.{mp3,spc}`.
 
+## v1.9: ground objects locked to the Mode 7 floor (stock SNES, no enhancement chip)
+
+Bug report: ground sprites "move around as I fly and glitch, not sticking to their ground placement". The v1.8 props
+(towers, tanks, palms, bunkers) were the worst case; smoke columns, ground fireballs and shadows share the same
+projection (`Project`, `src/combat.s`) and had the offsets below.
+
+### How it was measured (`tools/gltest.py`, `GLTEST` builds)
+
+`tools/gen_assets.py` with `GLTEST=1` makes a flat floor with a magenta 8x8 marker tile at every 64-world-px lattice
+point and snaps every prop onto a lattice centre. `tools/gltest.py` flies a scripted course (`turns`, `straight`,
+`hard`, `bot`) in the libretro harness, and per frame it finds the marker blobs in the rendered picture (the real
+Mode 7 floor), then compares what the game drew for each prop against the ideal projection of the prop's true world
+foot, fitted to that floor. The camera state the NMI committed with each frame is logged by `GlSnap`/`GlCommit`
+(`src/v19.s`; the main loop already runs Physics for frame N+1 before the NMI commits frame N, so live variables are
+not that frame's). `SHAKETEST` forces a hit shake for 40 of every 128 frames; `PROPHIDE` hides the props so the marker
+under each shows.
+
+### Root causes (v1.8)
+
+1. **Re-projection gate.** `X_Props` projected props only when the frame was under 90 scanlines of work at that point
+   (median in a real fight: about 130). Otherwise it glided them on their last speed. They almost never got
+   re-projected, so the glide ran away: rms error 477 px (scripted turns), 4932 px (bot flight).
+2. **Hit shake.** `BG1HOFS += c_shk` shakes the floor, but props and objects were not shifted: up to 4 px.
+3. **Calibration.** The Mode 7 floor measures 3.35 px above the ideal horizon (`HOR`=64, `D0P`=4) and 0.56 px to the right
+   of the sprite centre convention.
+4. **Truncation.** Prop offsets were whole world px (`PropRot` bytes) and `RelTrig` truncated: 1 to 5 px at close range.
+5. **New entries.** A prop that came into view started with speed 0. Only the first 4 props in map order were kept, not the nearest 4.
+6. Checked and fine: sprite anchor (the foot, not the centre), OAM and Mode 7 registers committed together by the same NMI
+   (no one-frame lag once the log is staged right), frame selection, sprite wrap and priority.
+
+### The fix (`src/v19.s`)
+
+* `X19_Props` replaces `X_Props`. Props are projected from their world position with 1/16-px maths:
+  `PropRot` is now 16-bit (`dz16`, `dx16`), the base centre is rotated once (`G19_Rel16`: two `WRMPY` multiplies per axis),
+  and `G19_Tail` does the depth interpolation of `RecipTab` and the two scale multiplies. The floor constants are calibrated:
+  `G19_HOR16`=970 (1/16 px), `G19_XOFS16`=9, and the hit shake is subtracted.
+* The 4 nearest props are kept. The world foot of each is stored (`pw_x/pw_y`).
+* Cost control: a full scan of the bases costs about 50 scanlines. So the list is **glided** on a measured velocity
+  (per prop, from its last exact position; `pe_tab`), **refreshed exactly every 4th frame** from the stored world
+  feet (`@lite`, about 4 scanlines per prop) and **rescanned every 12th frame**, or every 12th frame when nothing is in view.
+  Bases far outside the view are skipped for the frames they cannot reach it in (`bs_w`).
+  The glide adds the hit-shake change. Knobs: `PX_MAXGLIDE` (3), `PX_SCANAGE` (12), `PX_FORCE`.
+* `Project` (everything else on the floor: smoke columns, ground fireballs, enemies, shadows): chase view only,
+  `sy -= 3` (floor calibration) and `sx -= c_shk`. The cockpit view is unchanged.
+* `FxShake` is split out of `FxCommit` and runs at the start of `BuildFrame`, so the shake used by the sprites is the
+  one the NMI commits for that frame.
+* New RAM in `BSS2` (`$7E2000`, 16 KB, long addressing): bank-0 RAM is full.
+
+### Results (`bot`, `turns`, `hard`, `straight` flights, with `SHAKETEST`)
+
+Error of the drawn props against the real floor under them, px:
+
+| Flight | v1.8 rms | v1.8 p95 | v1.9 rms | v1.9 p95 |
+|---|---|---|---|---|
+| straight | 2379 | 4247 | 0.74 | 1.3 |
+| turns | 477 | 1138 | 3.7 | 7.5 |
+| hard (full bank, roll) | 400 | 909 | 6.0 | 14.8 |
+| bot (fights, shake) | 4932 | 16141 | 1.6 | 3.4 |
+
+Frame-to-frame change of that error (the visible "swimming"): v1.8 22 to 600 px/frame, v1.9 1.0 to 5.6 px/frame.
+During hit shake the v1.9 error is the same as without it (bot: 1.5 px vs 1.8 px).
+
+### Performance: not met (honest)
+
+Bot scenarios, 16 runs of 1800 frames each (`progress/v18/bw.sh` + `seeds.sh`); load is in scanlines per frame:
+
+| Scenario | v1.8 drops | v1.9 drops | v1.8 load | v1.9 load |
+|---|---|---|---|---|
+| w0 | 235 | 445 | 196.1 | 200.9 |
+| w1 | 24 | 216 | 191.4 | 198.6 |
+| w2 | 13 | 97 | 197.6 | 205.4 |
+| w3 | 72 | 240 | 185.4 | 196.2 |
+
+v1.9 is 4 to 11 scanlines heavier per frame and drops more frames in busy fights (about 0.1 to 1.5% of frames, up from
+0.05 to 0.8%). Gliding only (no exact refresh) matches v1.8's load, but then props drift. The extra cost is the exact
+refresh (about 20 scanlines every 4th frame) and the rescan (about 55 every 12th). `PX_MAXGLIDE` / `PX_SCANAGE`
+(and `PX_FORCE`) in `src/v19.s` trade accuracy for frame time.
+
 ## v1.8: smooth sprite animation (stock SNES, no enhancement chip)
 
 The ROM grows from 1 MB to 2 MB: LoROM, FastROM (header map byte `$30`, size byte `$0B`), banks `$80-$BF`. That
@@ -1294,6 +1372,8 @@ make sure you're launching the new import, not the earlier no-music `snesfly.sfc
     src/snes.inc        register definitions + macros
     src/boss.s          boss v1: the giant robot boss (see "Boss v1")
     src/v17.s           v1.7: medals, stage events (convoy / storms / flak), checkpoints + continue
+    src/v19.s           v1.9: ground lock (props projected from world position, GLTEST markers)
+    tools/gltest.py     v1.9: floor-marker accuracy test (turns / straight / hard / bot flights)
     src/v18.s           v1.8: animation streaming (jet, enemy, explosion, flame cells), dad face, recoil
     src/lorom.cfg       linker config (LoROM FastROM, 64 x 32 KB banks = 2 MB since v1.8)
     tools/terrain.py    graphics v1: Mode 7 ground generator (terrain, towns, roads, airfield, tiles)

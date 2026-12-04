@@ -143,6 +143,31 @@ For the full test methodology and the hardware-safety rules the code follows, se
 
 ## Changelog
 
+### v1.9 (2026-12-04): Ground objects stay on the ground
+
+![v1.8 vs v1.9](docs/screenshots/before_after_v1_9.png)
+
+Bug report: "the sprites on the ground are moving around as I fly and glitching, not sticking to their ground placement."
+
+* **Cause 1, the big one.** v1.8 only re-projected the ground props (towers, tanks, palms, bunkers) when the frame
+  was light (under 90 scanlines of work at that point). In a real fight that almost never happens, so the props kept
+  sliding on their last speed and ran away from their spot. v1.9 re-projects them every few frames from their world
+  position and glides them on a measured velocity in between.
+* **Cause 2.** The hit shake moved the floor but not the props. Both now shake together (also for enemies, smoke and
+  fireballs, which go through the shared projection).
+* **Cause 3.** The sprite horizon was about 3.3 px lower, and x about 0.5 px off, from the Mode 7 floor. Both were measured
+  with the new floor-marker test and calibrated out (also in the shared object projection).
+* **Cause 4.** Prop offsets were rounded to whole world pixels and the camera rotation was truncated (1 to 5 px at
+  close range). v1.9 uses 1/16-px offsets and 16-bit rotation.
+* **Cause 5.** A prop that came into view started with zero speed, and only the first 4 props in map order were
+  shown. Now the 4 nearest are kept.
+* **Test.** `tools/gltest.py` flies a scripted course in a test ROM whose Mode 7 floor has a marker tile every 64 world
+  pixels, and compares what the game draws with the real floor pixels. Error of the props against the floor, bot flight
+  in fights: v1.8 rms 4932 px (they run away), v1.9 rms 1.6 px, 95% of prop-frames within 3.4 px. Scripted turns: v1.8 rms 477 px, v1.9 3.7 px. Full-bank hard turns: v1.9 6.0 px (v1.8: 400).
+* **Cost.** Doing this exactly costs frame time. v1.9 is 4 to 11 scanlines heavier per frame and drops more frames than v1.8 in busy bot fights
+  (for example 216 vs 24 over 16 runs in one scenario; see TECHNICAL.md). This is the open item of this release, and `PX_MAXGLIDE` / `PX_SCANAGE` in `src/v19.s` trade it against accuracy.
+* The ROM is still 2 MB (LoROM, FastROM) and needs no enhancement chip.
+
 ### v1.8 (2026-11-25): Smooth sprite animation
 
 ![v1.7 vs v1.8](docs/screenshots/before_after_v1_8.png)

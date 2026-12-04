@@ -1316,8 +1316,12 @@ Project:
   jsr ScaleR
   clc
   adc #HOR
-  sta sy
   ldx view
+  cpx #VIEW_COCK
+  beq :+
+  sec                       ; v1.9: chase view: the Mode 7 floor measures ~3.35 px above the ideal horizon (HOR) ...
+  sbc #3
+: sta sy
   cpx #VIEW_COCK
   bne :+
   cmp #44
@@ -1328,7 +1332,12 @@ Project:
   jsr ScaleR
   clc
   adc #128
-  sta sx
+  ldx view
+  cpx #VIEW_COCK
+  beq :+
+  sec                       ; ... and the hit shake moves the floor (BG1HOFS += c_shk), so it has to move the world objects too
+  sbc c_shk
+: sta sx
   sec
   rts
 @no:

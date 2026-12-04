@@ -254,6 +254,7 @@ T_ScoreAdd:  clc                 ; v1.2: A = points (x100) -> score, HUD, extra 
 X_GameInit:                 ; (InitCombat: LoadStatic has just loaded map A + the stage-0 palette)
   jsl X17_NewGame            ; v1.7: no checkpoint yet
   jsl X14_Reset              ; v1.4
+  jsl X19_Reset              ; v1.9
   stz cur_map
   stz cur_pal
   jsr ResetRun
@@ -3143,6 +3144,7 @@ PrBit:
   lda x_k
   rts
 PrRevive:
+  jsl X19_Reset
   ldx #8
 : stz pr_dead,x
   dex
@@ -4786,7 +4788,7 @@ SlotFrames:   .incbin "../assets/slotframes.bin", 0, 32768
   .incbin "../assets/slotframes.bin", 294912, SS_NFR*512-9*32768
 ; v1.2: prop offsets rotated for every heading (headings 0-127 in $94, 128-255 in $95)
 .segment "PROPB4"
-PropRot: .incbin "../assets/proprot.bin", 0, 128*NPROPS*2
+PropRot: .incbin "../assets/proprot.bin", 0, 128*NPROPS*4
 .segment "PROPB5"
-  .incbin "../assets/proprot.bin", 128*NPROPS*2
+  .incbin "../assets/proprot.bin", 128*NPROPS*4
 .segment "CODE"

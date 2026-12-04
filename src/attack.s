@@ -1314,6 +1314,18 @@ RestartGame:
 
 ; once per built frame: shake offset + flash level for the NMI
 FxCommit:
+  bra FxFlash               ; (v1.9: the hit shake is worked out by BuildFrame, before the world is placed)
+; hit shake offset for this frame (v1.9: split out of FxCommit)
+FxShake:
+.ifdef SHAKETEST                    ; v1.9 test builds: a hit shake for 40 of every 128 frames
+  lda frame
+  and #$7F
+  cmp #40
+  bcs :+
+  lda #12
+  sta shake_t
+:
+.endif
   lda shake_t
   beq @s0
   lsr
@@ -1335,6 +1347,8 @@ FxCommit:
   lda #0
 @s1:
   sta c_shk
+  rts
+FxFlash:
   lda flash_t               ; warm flash (red full, green+blue half), fading over the last frames
   cmp #5
   bcc :+

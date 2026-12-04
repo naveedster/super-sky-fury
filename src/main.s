@@ -439,6 +439,9 @@ MainLoop:
   lda tb_bld                 ; v1.2: tumbling frame sets drawn this frame (the NMI refreshes only those)
   sta tb_cur
   stz tb_bld
+  .ifdef GLTEST
+  jsr GlSnap                 ; (test builds: log this frame's state for tools/gltest.py)
+  .endif
   lda #1
   sta c_flag
   inc loops
@@ -1175,7 +1178,11 @@ NmiFast:
 : lda c_flag
   bne :+
   jmp @nocommit
-: A8
+:
+.ifdef GLTEST
+  jsr GlCommit
+.endif
+  A8
   ; OAM
   stz OAMADDL
   stz OAMADDH
@@ -2637,7 +2644,8 @@ FinishOam:
 
 BuildFrame:
   AXY16
-  jsr BeginOam
+  jsr FxShake                ; v1.9: this frame's hit shake, once, before anything is placed (FxCommit used to work it out
+  jsr BeginOam               ; after the build, and the NMI can tick `frame` in between: world sprites need the committed value)
   lda view
   cmp #VIEW_OVER
   bne :+
@@ -3098,7 +3106,9 @@ BuildChase:
   jsr ProjectClouds
   CHK 2
   jsr ProjectObjects
-  jsl X_Props                ; v1.1: ground props on the Mode 7 plane
+  TBEG 5
+  jsl X19_Props              ; v1.9: ground props on the Mode 7 plane, projected from their world position every frame
+  TEND 5
 .ifdef PROPX4
   jsl X_Props
   jsl X_Props
@@ -4236,6 +4246,7 @@ TrailCommon:
 .include "v14.s"
 .include "v17.s"
 .include "v18.s"
+.include "v19.s"
 .include "../music/build/apu_upload.inc"
 
 ; =====================================================================
