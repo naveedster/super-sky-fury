@@ -12,3 +12,12 @@ python3 music/make_boss.py
 ld65 -C src/lorom.cfg -o build/snesfly.sfc -m build/snesfly.map -Ln build/snesfly.lbl build/main.o
 python3 tools/fixchecksum.py build/snesfly.sfc
 cp build/snesfly.sfc build/super_sky_fury.sfc
+# v2.0: BSS2 (long-addressed WRAM) must stay above the perspective tables at $7E:2000 (64 levels x PERSP_LEVEL_BYTES)
+python3 - <<'PY'
+import re
+m=open('build/snesfly.map').read()
+b=int(re.search(r'^BSS2\s+([0-9A-F]{6})',m,re.M).group(1),16)
+q=int(re.search(r'PERSP_LEVEL_BYTES\s*=\s*(\d+)',open('assets/symbols.inc').read()).group(1))
+end=0x7E2000+64*q
+assert b>=end, "BSS2 at $%X overlaps the perspective tables ending at $%X"%(b,end)
+PY

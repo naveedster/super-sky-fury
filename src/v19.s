@@ -492,59 +492,77 @@ X19_Props:
   sta g_x16
   jsr G19_Tail
   bcs :+
-  jmp @lnx
+  jmp @ldrop
 : lda g_sx
   cmp #.loword(-16)
   bcs :+
   cmp #272
   bcc :+
-  jmp @lnx
+  jmp @ldrop
 : lda g_gy
   cmp #232
   bcc :+
-  jmp @lnx
-: ldx pr_k                   ; keep: copy the committed fields down to the out slot, with the new position
+  jmp @ldrop
+
+: ldx pr_k                   ; keep: the committed entry is updated in place (moved down if an earlier one dropped out)
   ldy pr_i
-  lda pc_id,x
-  sta pn_id,y
-  lda pc_u,x
-  sta pn_u,y
-  lda pc_fr,x
-  sta pn_fr,y
   lda g_sx
-  sta pn_sx,y
+  sta pc_sx,y
   lda g_gy
-  sta pn_gy,y
+  sta pc_gy,y
   lda g_zi
-  sta pn_z,y
+  sta pc_z,y
   lda g_xi
-  sta pn_x,y
+  sta pc_x,y
+  cpx pr_i
+  beq @lsame
+  lda pc_id,x
+  sta pc_id,y
+  lda pc_u,x
+  sta pc_u,y
+  lda pc_fr,x
+  sta pc_fr,y
+  lda pc_mil,x
+  sta pc_mil,y
   lda f:pw_x,x
   sta g_r0
   lda f:pw_y,x
   sta g_r1
   phx
   tyx
-  lda f:g_sx16
-  sta f:pn_x16,x
-  lda f:g_gy16
-  sta f:pn_y16,x
   lda g_r0
   sta f:pw_x,x
   lda g_r1
   sta f:pw_y,x
   plx
+@lsame:
+  phx
+  tyx
+  lda f:g_sx16
+  sta f:pn_x16,x
+  lda f:g_gy16
+  sta f:pn_y16,x
+  plx
   inc pr_i
   inc pr_i
+  bra @lnx
+@ldrop:
+  ldx pr_k
+  lda pc_mil,x
+  beq @lnx
+  dec pc_nmil
 @lnx:
   inc pr_k
   inc pr_k
   jmp @ll
 @lfin:
   lda pr_i
+  sta g_a
   lsr
-  sta pr_n
-  jmp @done
+  sta pc_n
+  lda c_shk
+  sta f:px_shk
+  jmp @vel
 @exact:
   lda #0
   sta f:gl_cnt
@@ -1047,6 +1065,7 @@ X19_Props:
   sta pc_n
   lda c_shk
   sta f:px_shk
+@vel:
   lda c_shk                  ; ---- glide velocity: shake-free movement since this prop was last projected exactly
   asl
   asl
@@ -1132,6 +1151,27 @@ X19_Props:
   lda #0
 : rts
 @ediv:                       ; A = delta / frames elapsed (g_s0): delta * (256/n) >> 8 (keeps X, Y)
+  sta g_cs                   ; (the refresh cadence makes n = 4 the usual case: shifts)
+  lda g_s0
+  cmp #4
+  bne :+
+  lda g_cs
+  cmp #$8000
+  ror
+  cmp #$8000
+  ror
+  rts
+: cmp #2
+  bne :+
+  lda g_cs
+  cmp #$8000
+  ror
+  rts
+: cmp #1
+  bne :+
+  lda g_cs
+  rts
+: lda g_cs
   phy
   ldy g_s0
   cpy #2

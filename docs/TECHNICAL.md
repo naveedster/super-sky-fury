@@ -9,6 +9,39 @@ that name. The public overview is in the [README](../README.md).
 > They are excluded by `.gitignore` and are not in the repository. The release ROM is
 > `dist/super_sky_fury.sfc`. Current music renders are `music/{title,stage,boss,boss_victory}.{mp3,spc}`.
 
+## v2.0: low-altitude distortion (BSS2 overlapped the perspective tables)
+
+Symptom: below roughly altitude level 6 the floor under the horizon showed noisy, torn bands (iPhone, EmulatorJS snes9x; reproduced
+in snes9x, the Delta snes9x 1.55 core and Mesen-S, on every stage, straight and banking; v1.8 was clean).
+
+Cause: `lorom.cfg` put `BSS2` (the v1.9 long-addressed WRAM, 872 bytes) at `$7E:2000`. The boot code DMA-copies all altitude levels' scale
+tables (`Persp`, `64 x PERSP_LEVEL_BYTES` = 64 x 168 = 10752 bytes) to `PWRAM` = `$7E:2000`. BSS2 sat on levels 0 to 5 (the lowest
+altitudes): `X19_Reset` zeroed them and the prop code kept writing into them. `ComputeTables` then built the per-line HDMA matrix from garbage
+for those levels. A WRAM dump after a dive showed `persp.bin` intact in v1.8 and in the fixed ROM.
+
+Fix: `RAM2` now starts at `$7E:5000` (size `$2000`). `build.sh` asserts BSS2 starts at or above `$7E:2000 + 64 x PERSP_LEVEL_BYTES`.
+The v1.9 accuracy tests only flew above level 5, which is why they did not show it.
+
+Speed-ups in `src/v19.s` (output identical to v1.9 in the accuracy flights): the glide velocity divide `@ediv` has shift paths for n = 1, 2, 4
+(the refresh cadence makes 4 the usual interval), and `@lite` updates the committed prop list in place (moving entries down only when
+one drops out, keeping `pc_mil`/`pc_nmil` in step) and goes straight to the velocity step.
+
+Low-altitude check (`tools/gltest.py` flights `low`, `lowturn`; `SHAKETEST`): props vs the real floor rms 0.82 px straight (p95 1.6),
+4.3 px (p95 8.7) while diving and banking, the same as at normal altitude.
+
+Frame drops, bot scenarios, 16 runs of 1800 frames (`bw.sh` + `seeds.sh`):
+
+| Scenario | v1.9 drops | v2.0 drops | v1.9 load | v2.0 load |
+|---|---|---|---|---|
+| w0 | 445 | 484 | 200.9 | 200.5 |
+| w1 | 216 | 108 | 198.6 | 197.7 |
+| w2 | 97 | 77 | 205.4 | 205.2 |
+| w3 | 240 | 188 | 196.2 | 193.5 |
+| total | 998 | 857 | | |
+
+w0 has more drops by about 9%, which is within the spread of these sums; the other three are lower. v2.0 is still heavier than v1.8
+(see the v1.9 section).
+
 ## v1.9: ground objects locked to the Mode 7 floor (stock SNES, no enhancement chip)
 
 Bug report: ground sprites "move around as I fly and glitch, not sticking to their ground placement". The v1.8 props

@@ -25,7 +25,9 @@ FLIGHTS = {
     "straight": [(300, "none")],
     "hard": [(300, "none"), (320, "RIGHT,R"), (420, "LEFT,L"), (520, "RIGHT,R"), (620, "none")],
 }
-FLIGHT_END = {"turns": 1000, "straight": 480, "hard": 660, "bot": 1500}
+FLIGHT_END = {"low": 800, "lowturn": 900, "turns": 1000, "straight": 480, "hard": 660, "bot": 1500}
+FLIGHTS["low"] = [(300, "DOWN")]                  # v2.0: full dive to the lowest altitude, straight
+FLIGHTS["lowturn"] = [(300, "DOWN"), (420, "DOWN,LEFT"), (520, "DOWN,RIGHT"), (640, "DOWN,LEFT,R"), (760, "DOWN")]
 FLIGHTS["bot"] = [(300, "none")]            # the harness bot steers and shoots (busy frames: enemies, explosions)
 
 

@@ -143,6 +143,24 @@ For the full test methodology and the hardware-safety rules the code follows, se
 
 ## Changelog
 
+### v2.0 (2026-12-04): Low-altitude distortion fixed
+
+![v1.9 vs v2.0](docs/screenshots/before_after_v2_0.png)
+
+Bug report: "if I go low altitude I get this distortion" (the floor below the horizon turned into torn, speckled bands).
+
+* **Cause.** My v1.9 ground-lock code added a block of extra WRAM (`BSS2`) at `$7E:2000`. The perspective scale tables
+  for all 64 altitudes are copied to that very address at boot (`$7E:2000` to `$7E:49FF`, 168 bytes per altitude), so the
+  new variables overwrote the tables of the 6 lowest altitudes (levels 0 to 5) and the game wrote its own variables into
+  them while it ran. Fly low and the per-line Mode 7 scale/matrix values were garbage. It showed on every stage and in
+  snes9x, the Delta snes9x 1.55 core and Mesen-S alike; v1.8 was fine.
+* **Fix.** The extra WRAM now lives at `$7E:5000`, above the tables, and `build.sh` fails if it ever overlaps them again.
+  No math was changed: the table values were right, they were being overwritten.
+* **Faster than v1.9 too.** The glide-velocity division by the usual 4-frame interval is now a shift, and the cheap prop
+  refresh updates the committed list in place instead of copying it. Over the same 4 bot scenarios (16 runs each)
+  dropped frames fall from 998 to 857 and the load is 0.2 to 2.7 scanlines lower. See TECHNICAL.md.
+* Props stay locked at low altitude (new `low` and `lowturn` flights in `tools/gltest.py`: 0.8 px rms straight, 4.3 px in hard turns).
+
 ### v1.9 (2026-12-04): Ground objects stay on the ground
 
 ![v1.8 vs v1.9](docs/screenshots/before_after_v1_9.png)
